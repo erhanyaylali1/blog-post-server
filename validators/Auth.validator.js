@@ -2,50 +2,69 @@ import { check } from 'express-validator';
 import expressJwt from 'express-jwt';
 import User from '../models/user.model.js';
 import UserRoles from '../config/UserRoles.js';
+import { PASSWORD_MIN_LENGTH } from '../config/constants.js';
 
 export const auth_register_validator = [
-  check('full_name').not().isEmpty().withMessage('Name is required'),
-  check('email').not().isEmpty().withMessage('Email is required'),
-  check('password').not().isEmpty().withMessage('Email is required'),
-  check('email').isEmail().withMessage('Email must be valid'),
+  check('full_name')
+    .trim()
+    .notEmpty()
+    .withMessage('Full name is required')
+    .isLength({ min: 2 })
+    .withMessage('Full name must be at least 2 characters'),
+  check('email').trim().notEmpty().withMessage('Email is required').isEmail().withMessage('Email must be valid').normalizeEmail(),
   check('password')
-    .isLength({ min: 8 })
-    .withMessage('Password must be at least 8 characters long'),
+    .notEmpty()
+    .withMessage('Password is required')
+    .isLength({ min: PASSWORD_MIN_LENGTH })
+    .withMessage(`Password must be at least ${PASSWORD_MIN_LENGTH} characters`)
+    .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/)
+    .withMessage('Password must contain uppercase, lowercase, and numbers'),
 ];
 
 export const auth_login_validator = [
-  check('email').not().isEmpty().withMessage('Email is required'),
-  check('password').not().isEmpty().withMessage('Password is required'),
-  check('email').isEmail().withMessage('Email must be valid'),
+  check('email').trim().notEmpty().withMessage('Email is required').isEmail().withMessage('Email must be valid').normalizeEmail(),
   check('password')
-    .isLength({ min: 8 })
-    .withMessage('Password must be at least 8 characters long'),
+    .notEmpty()
+    .withMessage('Password is required')
+    .isLength({ min: PASSWORD_MIN_LENGTH })
+    .withMessage(`Password must be at least ${PASSWORD_MIN_LENGTH} characters`),
 ];
 
 export const requireSignin = expressJwt({
   secret: process.env.JWT_SECRET,
   algorithms: ['HS256'],
   userProperty: 'auth',
-  
 });
 
 export const auth_middleware = async (req, res, next) => {
-  // GET USER_ID IN REQ FROM JWT
-  const auth_id = req?.auth?._id;
-  if (auth_id) {
+  try {
+    // GET USER_ID IN REQ FROM JWT
+    const auth_id = req?.auth?._id;
+    if (!auth_id) {
+      return res.status(422).json({
+        success: false,
+        error: 'Action requires authentication',
+      });
+    }
+
     // GET USER BY ID
     const user = await User.findById(auth_id);
-    if (user) {
-      // SET USER TO REQUEST
-      req.user = user;
-      next();
-    } else {
-      // USER NOT FOUND
-      res.status(422).json({ error: 'User Not Found!' });
+    if (!user) {
+      return res.status(422).json({
+        success: false,
+        error: 'User not found',
+      });
     }
-  } else {
-    // JWT ID NOT FOUND
-    res.status(422).json({ error: 'Action Requires Authentication!' });
+
+    // SET USER TO REQUEST
+    req.user = user;
+    next();
+  } catch (error) {
+    console.error('Auth middleware error:', error);
+    res.status(422).json({
+      success: false,
+      error: 'Authentication failed',
+    });
   }
 };
 
